@@ -65,9 +65,12 @@ func (r *ServiceImportReconciler) Reconcile(ctx context.Context, req reconcile.R
 
 	eps := []slice.Endpoint{}
 
-	// Check if Endpoints are available
+	// No endpoints: clear any cached entries so stale IPs aren't served
 	if len(si.Status.Endpoints) == 0 {
-		log.Info("serviceimport has no endpoints yet, skipping cache update")
+		log.Info("serviceimport has no endpoints, clearing cached dns entries")
+		if err := r.EndpointsCache.Delete(si.Name, si.Spec.Slice, si.Namespace); err != nil {
+			log.Error(err, "unable to clear stale dns entries")
+		}
 		return reconcile.Result{}, nil
 	}
 
