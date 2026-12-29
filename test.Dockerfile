@@ -1,4 +1,4 @@
-FROM golang:1.21.11 as builder
+FROM golang:1.24.2 AS builder
 
 WORKDIR /workspace
 # Copy the Go Modules manifests
