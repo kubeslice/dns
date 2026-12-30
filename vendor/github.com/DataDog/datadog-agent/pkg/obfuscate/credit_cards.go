@@ -5,13 +5,92 @@
 
 package obfuscate
 
+import (
+	"strings"
+)
+
+// creditCard maintains credit card obfuscation state and processing.
+type creditCard struct {
+	luhn       bool
+	keepValues map[string]struct{}
+}
+
+func newCCObfuscator(config *CreditCardsConfig) *creditCard {
+	keepValues := make(map[string]struct{}, len(config.KeepValues))
+	for _, sk := range config.KeepValues {
+		keepValues[sk] = struct{}{}
+	}
+	return &creditCard{
+		luhn:       config.Luhn,
+		keepValues: keepValues,
+	}
+}
+
+// ShouldObfuscateCCKey returns true if the value for the given key should be obfuscated
+// This is used to skip known safe attributes and specifically configured safe tags
+func (o *Obfuscator) ShouldObfuscateCCKey(key string) bool {
+	switch key {
+	case "_sample_rate",
+		"_sampling_priority_v1",
+		"account_id",
+		"aws_account",
+		"error",
+		"error.msg",
+		"error.type",
+		"error.stack",
+		"env",
+		"graphql.field",
+		"graphql.query",
+		"graphql.type",
+		"graphql.operation.name",
+		"grpc.code",
+		"grpc.method",
+		"grpc.request",
+		"http.status_code",
+		"http.method",
+		"runtime-id",
+		"out.host",
+		"out.port",
+		"sampling.priority",
+		"span.type",
+		"span.name",
+		"service.name",
+		"service",
+		"sql.query",
+		"version",
+		// Data Job Monitoring tags - these values are frequently similar to credit card numbers
+		"databricks_job_id",
+		"databricks_job_run_id",
+		"databricks_task_run_id",
+		"config.spark_app_startTime",
+		"config.spark_databricks_job_parentRunId":
+		// these tags are known to not be credit card numbers
+		return false
+	}
+	if strings.HasPrefix(key, "_") {
+		return false
+	}
+	if _, ok := o.ccObfuscator.keepValues[key]; ok {
+		return false
+	}
+	return true
+}
+
+// ObfuscateCreditCardNumber obfuscates any "credit card like" numbers in value
+func (o *Obfuscator) ObfuscateCreditCardNumber(val string) string {
+	if o.ccObfuscator.IsCardNumber(val) {
+		return "?"
+	}
+	return val
+}
+
 // IsCardNumber checks if b could be a credit card number by checking the digit count and IIN prefix.
 // If validateLuhn is true, the Luhn checksum is also applied to potential candidates.
-func IsCardNumber(b string, validateLuhn bool) (ok bool) {
+func (cc *creditCard) IsCardNumber(b string) (ok bool) {
 	//
 	// Just credit card numbers for now, based on:
-	// • https://baymard.com/checkout-usability/credit-card-patterns
-	// • https://www.regular-expressions.info/creditcard.html
+	// • https://baymard.com/checkout-usability/credit-card-patterns
+	// • https://www.regular-expressions.info/creditcard.html
 	//
 	if len(b) == 0 {
 		return false
@@ -28,7 +107,7 @@ func IsCardNumber(b string, validateLuhn bool) (ok bool) {
 	count := 0                  // counts digits encountered
 	foundPrefix := false        // reports whether we've detected a valid prefix
 	recdigit := func(_ byte) {} // callback on each found digit; no-op by default (we only need this for Luhn)
-	if validateLuhn {
+	if cc.luhn {
 		// we need Luhn checksum validation, so we have to take additional action
 		// and record all digits found
 		buf := make([]byte, 0, len(b))
@@ -88,8 +167,8 @@ loop:
 // str is expected to contain exclusively digits at all positions.
 //
 // See:
-// • https://en.wikipedia.org/wiki/Luhn_algorithm
-// • https://dev.to/shiraazm/goluhn-a-simple-library-for-generating-calculating-and-verifying-luhn-numbers-588j
+// • https://en.wikipedia.org/wiki/Luhn_algorithm
+// • https://dev.to/shiraazm/goluhn-a-simple-library-for-generating-calculating-and-verifying-luhn-numbers-588j
 func luhnValid(str []byte) bool {
 	var (
 		sum int
